@@ -75,8 +75,8 @@ variable "vdi_users" {
     # clock -- the restart costs more than the idle instance.
     #
     # Launch-time only. It cannot be turned on for an existing instance, so enabling it
-    # REPLACES the desktop. Everything on the data volume survives (delete_on_termination
-    # is false); everything on C: does not.
+    # REPLACES the desktop. Everything on C: is lost. The data volume survives only if
+    # data_volume_delete_on_termination is false.
     #
     # AWS also requires an encrypted root volume (this module always encrypts it), a root
     # volume with room for the instance's RAM, and an instance type that supports
@@ -86,6 +86,14 @@ variable "vdi_users" {
     # Opt this desktop into the account's idle-stop/start-page controller. The
     # controller selects eligible instances by the IdleStop=enabled EC2 tag.
     idle_stop = optional(bool, false)
+
+    # Delete the data volume with the desktop. A volume left behind after a destroy is
+    # out of Terraform state and bills until someone deletes it, so true is the default.
+    # Set false for a desktop whose data must outlive the instance.
+    #
+    # Launch-time only. The AWS provider does not detect a change to ebs_block_device on
+    # an existing instance, so a new value takes effect when the desktop is next built.
+    data_volume_delete_on_termination = optional(bool, true)
   }))
 
   # A hostname is what the record is for. Without one there is nothing to point at the

@@ -274,6 +274,7 @@ Per desktop, inside `vdi_users`:
 | `hibernate` | stop without losing the session; launch-time only, so it replaces the desktop |
 | `ami` | launch from a captured AMI instead of the current Windows base image |
 | `instance_type` / `root_volume_gb` / `data_volume_gb` | per-desktop sizing |
+| `data_volume_delete_on_termination` | default true: the data volume goes with the desktop; set false to keep it; applies when the desktop is built |
 
 ## Requirements
 
