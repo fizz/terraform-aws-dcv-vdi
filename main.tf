@@ -361,8 +361,7 @@ resource "aws_instance" "vdi" {
   # memory image -- credentials, keys, whatever was open -- on disk in the clear.
   #
   # delete_on_termination is stated rather than left to the default (which is also true)
-  # because the data volume below deliberately sets it to false. Read together, the pair
-  # says which disk is meant to survive the desktop and which is not.
+  # so it reads beside the data volume's setting below.
   root_block_device {
     volume_type           = "gp3"
     volume_size           = each.value.root_volume_gb
@@ -379,7 +378,7 @@ resource "aws_instance" "vdi" {
     volume_size           = each.value.data_volume_gb
     encrypted             = true
     kms_key_id            = var.kms_key_id
-    delete_on_termination = false
+    delete_on_termination = each.value.data_volume_delete_on_termination
   }
 
   user_data = var.platform == "windows" ? templatefile("${path.module}/templates/dcv-bootstrap.ps1.tftpl", {
