@@ -183,7 +183,9 @@ variable "egress_rules" {
   default = null
 
   validation {
-    condition = var.egress_rules == null || alltrue([for rule in var.egress_rules :
+    # A conditional, not ||: || evaluates both sides, so the for expression would run
+    # over null and fail every caller that leaves egress_rules unset.
+    condition = var.egress_rules == null ? true : alltrue([for rule in var.egress_rules :
       length(compact([
         length(rule.cidr_blocks) > 0 ? "cidr" : "",
         length(rule.ipv6_cidr_blocks) > 0 ? "ipv6" : "",
