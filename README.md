@@ -275,6 +275,7 @@ Per desktop, inside `vdi_users`:
 | `ami` | launch from a captured AMI instead of the current Windows base image |
 | `instance_type` / `root_volume_gb` / `data_volume_gb` | per-desktop sizing |
 | `data_volume_delete_on_termination` | default true: the data volume goes with the desktop; set false to keep it; applies when the desktop is built |
+| `root_volume_delete_on_termination` | default true: the root volume goes with the desktop; set false to keep it; changes in place on a running desktop |
 
 ## Requirements
 

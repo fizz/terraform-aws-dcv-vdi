@@ -94,6 +94,13 @@ variable "vdi_users" {
     # Launch-time only. The AWS provider does not detect a change to ebs_block_device on
     # an existing instance, so a new value takes effect when the desktop is next built.
     data_volume_delete_on_termination = optional(bool, true)
+
+    # Delete the root volume (C: on Windows) with the desktop. True is the AWS default.
+    # Set false for a desktop whose user keeps work on the root volume, so a terminate
+    # or a replacement leaves the volume behind to recover from.
+    #
+    # Unlike the data volume, the provider updates this on an existing instance in place.
+    root_volume_delete_on_termination = optional(bool, true)
   }))
 
   # A hostname is what the record is for. Without one there is nothing to point at the

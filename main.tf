@@ -360,14 +360,14 @@ resource "aws_instance" "vdi" {
   # instance writes its whole RAM to this volume, so an unencrypted one would put the
   # memory image -- credentials, keys, whatever was open -- on disk in the clear.
   #
-  # delete_on_termination is stated rather than left to the default (which is also true)
-  # so it reads beside the data volume's setting below.
+  # delete_on_termination comes from the desktop's settings, beside the data volume's
+  # setting below. Default true, the AWS default.
   root_block_device {
     volume_type           = "gp3"
     volume_size           = each.value.root_volume_gb
     encrypted             = true
     kms_key_id            = var.kms_key_id
-    delete_on_termination = true
+    delete_on_termination = each.value.root_volume_delete_on_termination
   }
 
   # Independent encrypted work volume. Windows sees it as D:; Linux furnish mounts it
