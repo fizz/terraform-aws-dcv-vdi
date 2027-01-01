@@ -5,6 +5,9 @@ WorkSpaces alternative that **can run Docker** (nested virtualization, for the W
 reachable at a **clean `https://` URL with an auto-renewing Let's Encrypt certificate**.
 No ALB, no ACM, **no static credentials**.
 
+Set `platform` to choose the operating system: Windows Server with DCV installed (the default),
+Ubuntu 24.04 or Amazon Linux 2023.
+
 Works in any AWS account and partition (commercial or GovCloud) — everything account-,
 region-, and domain-specific is a variable.
 
@@ -51,7 +54,7 @@ run-once marker (`C:\dcv-bootstrap.done`) — belt and suspenders.
 
 ```hcl
 module "vdi" {
-  source = "github.com/fizz/terraform-aws-dcv-vdi?ref=v0.6.1"
+  source = "github.com/fizz/terraform-aws-dcv-vdi?ref=v0.7.0"
 
   name                  = "dcv-vdi"
   vpc_id                = "vpc-0123456789abcdef0"
@@ -76,6 +79,48 @@ Then connect the [DCV client](https://www.amazonaws.cn/en/hpc/dcv/) to the outpu
 sign in with the local admin whose seeded password is in SSM
 (`terraform output admin_password_ssm_parameters`).
 
+## Set up the desktop
+
+[vdi-furnish](https://github.com/fizz/vdi-furnish) has Ansible playbooks that install Docker and
+developer tools on the desktops this module creates. They connect over Systems Manager.
+
+| `platform` | Playbook | Inventory |
+|---|---|---|
+| `windows` | `windows/furnish.yml` | `windows/inventory.aws_ec2.yml` |
+| `ubuntu`, `amazon-linux` | `linux/furnish.yml` | `linux/inventory.aws_ec2.yml` |
+
+In the inventory, set `tag:Name` to the desktop's `Name` tag. That is `<name>-<key>`, for example
+`dcv-vdi-alice`, or `instance_name` if you set it.
+
+## Linux desktops
+
+`platform = "ubuntu"` or `platform = "amazon-linux"` creates an x86_64 machine from the newest
+public image. DCV is not installed at first boot.
+
+```hcl
+module "vdi" {
+  source = "github.com/fizz/terraform-aws-dcv-vdi?ref=v0.7.0"
+
+  name             = "workspace"
+  platform         = "amazon-linux"
+  vpc_id           = "vpc-0123456789abcdef0"
+  subnet_id        = "subnet-0123456789abcdef0" # private, with a NAT route
+  assign_public_ip = false
+
+  vdi_users = {
+    alice = { username = "alice" }
+  }
+}
+```
+
+The playbook formats the data volume and mounts it at `/srv/data`.
+
+SSH is turned off at first boot and stays off. To open a shell, use Session Manager:
+
+```bash
+aws ssm start-session --target <instance id>
+```
+
 ## Private mode: a desktop with no address on the internet
 
 The default above is a desktop you reach at an https hostname from anywhere. Set
@@ -91,7 +136,7 @@ replaced, which an address-based rule does not.
 
 ```hcl
 module "vdi" {
-  source = "github.com/fizz/terraform-aws-dcv-vdi?ref=v0.6.1"
+  source = "github.com/fizz/terraform-aws-dcv-vdi?ref=v0.7.0"
 
   name      = "eval"
   vpc_id    = "vpc-0123456789abcdef0"
@@ -234,9 +279,9 @@ Both preconditions fail the **plan**, naming the desktop and the numbers, rather
 letting the first hibernate fail at the moment there is a session to lose.
 
 **Hibernation is launch-time only.** It cannot be switched on for an instance that already
-exists, so adding it replaces the desktop: the data volume survives (`delete_on_termination
-= false`), everything on `C:` does not. Pair it with `ami` on the same desktop and the
-replacement comes back already furnished:
+exists, so adding it replaces the desktop. Everything on `C:` is lost, and the data volume
+survives only if it was created with `data_volume_delete_on_termination = false`. Pair it with
+`ami` on the same desktop and the replacement comes back already furnished:
 
 ```hcl
 eval = {
@@ -256,6 +301,7 @@ See [`variables.tf`](./variables.tf) and [`outputs.tf`](./outputs.tf). Highlight
 
 | Input | Notes |
 |---|---|
+| `platform` | `windows` (default), `ubuntu` or `amazon-linux` |
 | `vdi_users` | map of desktops; each gets its own EIP, admin password, optional hostname |
 | `allowed_ingress_cidrs` | client IPs; `0.0.0.0/0` is strongly discouraged (DCV has its own OS-cred auth) but not blocked — empty list is |
 | `dcv_port` | default `8443`; a `443` portproxy fronts it |
@@ -272,15 +318,17 @@ Per desktop, inside `vdi_users`:
 | `hostname` | Route53 name + Let's Encrypt cert; `null` for DCV's self-signed |
 | `private_dns_target` | where that name points when `assign_public_ip = false` |
 | `hibernate` | stop without losing the session; launch-time only, so it replaces the desktop |
-| `ami` | launch from a captured AMI instead of the current Windows base image |
-| `instance_type` / `root_volume_gb` / `data_volume_gb` | per-desktop sizing |
+| `ami` | launch from a captured AMI instead of the platform's current base image |
+| `instance_type` / `root_volume_gb` / `data_volume_gb` | per-desktop sizing; a new `data_volume_gb` replaces an existing desktop |
 | `data_volume_delete_on_termination` | default true: the data volume goes with the desktop; set false to keep it; applies when the desktop is built |
+| `root_volume_delete_on_termination` | default true: the root volume goes with the desktop; set false to keep it; changes in place on a running desktop |
 
 ## Requirements
 
-- Terraform ≥ 1.3, AWS provider ≥ 5.90 (for `cpu_options.nested_virtualization`).
+- Terraform ≥ 1.3, AWS provider ≥ 6.0.
 - A subnet with a route to the internet (IGW/NAT) for DCV licensing, package pulls, SSM, ACME.
-- An instance type that supports nested virtualization (e.g. an `*-flex` or metal family).
+- An x86_64 instance type. Docker on Windows also needs nested virtualization (e.g. an `*-flex`
+  or metal family).
 
 ## Notes
 
@@ -293,10 +341,17 @@ Per desktop, inside `vdi_users`:
   DCV reads that fixed path and ignores the `connectivity` registry values: setting
   `certificate-file` there applies without error and changes nothing, and the server keeps
   serving its self-signed certificate.
-- The furnish layer (Docker Desktop + tools) is not part of this module — do it over SSM
-  or Ansible after the box is up.
+- To install Docker and developer tools, see [Set up the desktop](#set-up-the-desktop).
 - Prior art: check the Terraform Registry for an existing DCV + Let's Encrypt module before
   standing on this one.
+
+## Tests
+
+```bash
+terraform init && terraform test
+```
+
+Needs Terraform ≥ 1.7. The tests use mock providers, so no AWS account is needed.
 
 ## License
 

@@ -5,13 +5,13 @@ variable "name" {
 }
 
 variable "platform" {
-  description = "Guest platform. `windows` retains the original DCV bootstrap; `ubuntu` launches Canonical Ubuntu 24.04 with SSM only, ready for the Linux furnish playbook to install DCV."
+  description = "Operating system: `windows` (Windows Server with Amazon DCV installed at first boot), `ubuntu` (Ubuntu 24.04) or `amazon-linux` (Amazon Linux 2023). All are x86_64 and can be set up over Systems Manager with the vdi-furnish playbooks. On the Linux platforms, SSH is turned off and DCV is not installed."
   type        = string
   default     = "windows"
 
   validation {
-    condition     = contains(["windows", "ubuntu"], var.platform)
-    error_message = "platform must be either `windows` or `ubuntu`."
+    condition     = contains(["windows", "ubuntu", "amazon-linux"], var.platform)
+    error_message = "platform must be `windows`, `ubuntu` or `amazon-linux`."
   }
 }
 
@@ -27,7 +27,7 @@ variable "subnet_id" {
 
 variable "vdi_users" {
   description = <<-EOT
-    VDI instances to create, keyed by a short id. Each entry is one Windows desktop
+    VDI instances to create, keyed by a short id. Each entry is one desktop
     with its own Elastic IP, seeded local-admin password (in SSM), and optional public
     hostname. Set `hostname` to get a Route53 A record + auto-renewing Let's Encrypt cert;
     leave it null for an IP-only box with DCV's self-signed cert. `idle_stop = true`
@@ -43,7 +43,7 @@ variable "vdi_users" {
     data_volume_gb = optional(number, 100)
     hostname       = optional(string) # FQDN inside route53_zone_id; null = no DNS / no LE cert
 
-    # Launch this desktop from a specific AMI instead of the current Windows base image.
+    # Launch this desktop from a specific AMI instead of the platform's current base image.
     # Point it at an AMI captured from a furnished desktop and a replacement comes back
     # with the tools already on it, rather than re-running the whole provisioning.
     #
@@ -92,6 +92,13 @@ variable "vdi_users" {
     # Launch-time only. The AWS provider does not detect a change to ebs_block_device on
     # an existing instance, so a new value takes effect when the desktop is next built.
     data_volume_delete_on_termination = optional(bool, true)
+
+    # Delete the root volume (C: on Windows) with the desktop. True is the AWS default.
+    # Set false for a desktop whose user keeps work on the root volume, so a terminate
+    # or a replacement leaves the volume behind to recover from.
+    #
+    # Unlike the data volume, the provider updates this on an existing instance in place.
+    root_volume_delete_on_termination = optional(bool, true)
   }))
 
   # A hostname is what the record is for. Without one there is nothing to point at the
@@ -220,6 +227,12 @@ variable "ubuntu_ami_ssm_parameter" {
   description = "AWS public SSM parameter resolving Canonical Ubuntu 24.04 LTS amd64."
   type        = string
   default     = "/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
+}
+
+variable "amazon_linux_ami_ssm_parameter" {
+  description = "AWS public SSM parameter that resolves the Amazon Linux 2023 AMI. Use a standard x86_64 image: it includes the SSM agent."
+  type        = string
+  default     = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
 }
 
 variable "route53_zone_id" {

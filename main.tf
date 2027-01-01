@@ -42,6 +42,11 @@ data "aws_ssm_parameter" "ubuntu_ami" {
   name  = var.ubuntu_ami_ssm_parameter
 }
 
+data "aws_ssm_parameter" "amazon_linux_ami" {
+  count = var.platform == "amazon-linux" ? 1 : 0
+  name  = var.amazon_linux_ami_ssm_parameter
+}
+
 # Hibernation's two numeric requirements are properties of the instance type, so read
 # them rather than asking the caller to assert them. The alternative is discovering a
 # too-small root volume at the first hibernate, when the session being saved is the cost.
@@ -328,13 +333,15 @@ resource "aws_instance" "vdi" {
   for_each = var.vdi_users
 
   # nonsensitive() because aws_ssm_parameter marks every value sensitive -- it cannot
-  # know this one is a public Windows AMI id -- and that mark spreads through the
+  # know this one is a public AMI id -- and that mark spreads through the
   # conditional, so the plan printed "ami = (sensitive value)" even for a caller who
   # typed the AMI id in their own configuration. The AMI a desktop is about to be
   # replaced from is the single line you most want to read in that plan.
-  ami = each.value.ami == null ? nonsensitive(
-    var.platform == "windows" ? data.aws_ssm_parameter.windows_ami[0].value : data.aws_ssm_parameter.ubuntu_ami[0].value
-  ) : each.value.ami
+  ami = each.value.ami == null ? nonsensitive(one(concat(
+    data.aws_ssm_parameter.windows_ami[*].value,
+    data.aws_ssm_parameter.ubuntu_ami[*].value,
+    data.aws_ssm_parameter.amazon_linux_ami[*].value,
+  ))) : each.value.ami
   instance_type          = each.value.instance_type
   subnet_id              = var.subnet_id
   vpc_security_group_ids = [aws_security_group.vdi.id]
@@ -360,14 +367,14 @@ resource "aws_instance" "vdi" {
   # instance writes its whole RAM to this volume, so an unencrypted one would put the
   # memory image -- credentials, keys, whatever was open -- on disk in the clear.
   #
-  # delete_on_termination is stated rather than left to the default (which is also true)
-  # so it reads beside the data volume's setting below.
+  # delete_on_termination comes from the desktop's settings, beside the data volume's
+  # setting below. Default true, the AWS default.
   root_block_device {
     volume_type           = "gp3"
     volume_size           = each.value.root_volume_gb
     encrypted             = true
     kms_key_id            = var.kms_key_id
-    delete_on_termination = true
+    delete_on_termination = each.value.root_volume_delete_on_termination
   }
 
   # Independent encrypted work volume. Windows sees it as D:; Linux furnish mounts it
@@ -394,7 +401,7 @@ resource "aws_instance" "vdi" {
     acme_role_name    = var.name
     acme_role_arn     = var.acme_role_arn == null ? "" : var.acme_role_arn
     win_acme_version  = var.win_acme_version
-  }) : templatefile("${path.module}/templates/linux-bootstrap.sh.tftpl", {})
+  }) : file("${path.module}/templates/linux-bootstrap.sh")
 
   tags = merge(
     var.tags,

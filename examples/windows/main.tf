@@ -1,4 +1,4 @@
-# Example: one Docker-capable DCV desktop with a public hostname + auto-renewing LE cert.
+# Example: one Windows desktop that can run Docker, with a public hostname and a Let's Encrypt certificate.
 # Works in any AWS account. Fill in the values marked below.
 
 terraform {
